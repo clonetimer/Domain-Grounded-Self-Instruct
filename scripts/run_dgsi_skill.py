@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from dgsi.candidate_intake import intake
+from dgsi.dataset_builder import build_dataset
 from dgsi.instruction_design import RECIPES
 from dgsi.l1_model_projection_audit import L1ProjectionAuditError
 from dgsi.l1_model_visible_source_holdout import build_source_coverage_report
@@ -36,12 +37,21 @@ def main(argv=None):
                                   help="Check returned reports against projected evidence")
     receive.add_argument("--responses", type=Path, required=True, help="One JSONL record per request")
     receive.add_argument("--reviews", type=Path, help="Optional paired GPT advisory reviews in JSONL")
+    build = commands.add_parser("build", parents=[authoring],
+                                help="Build a satellite candidate batch, coverage card and collection plan")
+    build.add_argument("--responses", type=Path, help="Optional completed batch for independent review")
+    build.add_argument("--reviews", type=Path, help="Optional paired advisory reviews of the responses")
+    build.add_argument("--min-clusters", type=int, default=2, help="Planning target per task (default 2)")
     args = parser.parse_args(argv)
     try:
         if args.output.exists() or args.output.is_symlink():
             raise FileExistsError
         if args.command == "demo":
             report = replay(args.bundle, args.output)
+        elif args.command == "build":
+            report = build_dataset(args.collection, args.source_facts, args.output,
+                                   responses_path=args.responses, reviews_path=args.reviews,
+                                   recipe_id=args.recipe, min_clusters=args.min_clusters)
         elif args.command == "coverage":
             report = build_source_coverage_report(
                 load_json(args.collection), load_json(args.source_facts)["cards"])

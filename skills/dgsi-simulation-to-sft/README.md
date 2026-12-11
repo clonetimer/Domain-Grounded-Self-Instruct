@@ -2,6 +2,10 @@
 
 Portable production Skill for converting authorized spacecraft simulation and engineering materials into evidence-grounded fault-diagnosis instruction-tuning candidates.
 
+## 0.3.0-dev.2 卫星诊断候选数据集构建
+
+按[中文构建指南](references/SATELLITE_DATASET.md)使用 `build`。它将生成方、评阅方和协调员材料分开，按分系统、任务类型与来源簇统计覆盖，并区分已有历史复用题与真正提供可见历史的题。新样本按[撰写指引](templates/SATELLITE_AUTHORING.md)逐条生成，校验通过后仍须独立评阅。
+
 ## 0.3.0-dev.1 synthetic candidate intake
 
 [中文操作指南](references/CANDIDATE_INTAKE.md) covers source-cluster coverage, projected-evidence validation, review handoff and optional paired GPT feedback. New candidates remain pending review until fresh receipts are supplied.
@@ -49,8 +53,8 @@ A standalone engineering subset can be built with `python scripts/package_simula
 
 ## Quick start with another AI
 
-1. Give the AI this entire folder, not only the main Skill file.
-2. Provide authorized and de-identified design/test reports and selected run logs.
+1. Keep the complete toolkit with the coordinator. Give the generator only the files under `generator/` and the reviewer only those under `reviewer/`.
+2. Restrict original authorized documents, test reports and run logs to the intake role. De-identify them before processing.
 3. Do **not** provide the hidden truth/QA folder to the generation AI.
 4. Start with `INGEST` using Prompt A in `references/AI_HANDOFF_PROMPTS.md`.
 5. Review the source inventory and L0 facts before allowing `GENERATE`.

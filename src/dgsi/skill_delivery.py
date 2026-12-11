@@ -137,7 +137,9 @@ def save_delivery(directory: Path, files: dict[str, Any]) -> None:
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('x', encoding='utf-8', newline='\n') as stream:
-            if name.endswith('.jsonl'):
+            if name.endswith('.md'):
+                stream.write(value)
+            elif name.endswith('.jsonl'):
                 for row in value:
                     stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n')
             else:
@@ -147,12 +149,16 @@ def save_delivery(directory: Path, files: dict[str, Any]) -> None:
 def generation_inputs(collection_path: Path, facts_path: Path,
                       recipe_id: str = 'baseline') -> dict:
     """Rebuild generation requests from source for both preparation and intake."""
+    return prepare_batch(load_json(collection_path), load_json(facts_path)['cards'], recipe_id)
+
+
+def prepare_batch(collection: dict, cards: list[dict], recipe_id: str) -> dict:
+    """Project one validated in-memory snapshot shared by all build outputs."""
     from .instruction_design import authoring_recipe, RECIPES
     if recipe_id not in RECIPES:
         raise DeliveryError('INSTRUCTION_RECIPE_UNKNOWN')
     recipe = authoring_recipe(recipe_id) if recipe_id != 'baseline' else None
-    collection, facts = load_json(collection_path), load_json(facts_path)
-    manifest = build_l1_blind_review_manifest(collection, source_fact_cards=facts['cards'])
+    manifest = build_l1_blind_review_manifest(collection, source_fact_cards=cards)
     by_task = {r['task_id']: r for r in manifest['review_packets']}
     requests, bindings, blocked = [], [], []
     for index, packet in enumerate(collection['packets'], 1):
@@ -179,12 +185,6 @@ def generation_inputs(collection_path: Path, facts_path: Path,
     if recipe is not None:
         files['authoring_recipe.json'] = recipe
         report['authoring_recipe_id'] = recipe_id
-    return files
-
-
-def prepare(collection_path: Path, facts_path: Path, output: Path,
-            recipe_id: str = 'baseline') -> dict:
-    files = generation_inputs(collection_path, facts_path, recipe_id)
     properties = {
         'request_id': {'type': 'string'},
         'shared_input_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
@@ -198,6 +198,12 @@ def prepare(collection_path: Path, facts_path: Path, output: Path,
         'type': 'object', 'additionalProperties': False,
         'required': list(properties), 'properties': properties,
     }
+    return files
+
+
+def prepare(collection_path: Path, facts_path: Path, output: Path,
+            recipe_id: str = 'baseline') -> dict:
+    files = generation_inputs(collection_path, facts_path, recipe_id)
     save_delivery(output, files)
     return files['status.json']
 

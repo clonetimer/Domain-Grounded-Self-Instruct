@@ -1,12 +1,18 @@
 # Domain-Grounded Self-Instruct
 
-## 卫星故障诊断候选数据构建 · 0.3.0-dev.1
+## 卫星故障诊断微调候选数据集 · 0.3.0-dev.2
 
-[复现 21 条中文诊断报告与覆盖分析](evaluation/diagnostic_intake_dev/README.md) · [使用自己的 L0/L1 材料](skills/dgsi-simulation-to-sft/references/CANDIDATE_INTAKE.md)
+[SKILL 入口](skills/dgsi-simulation-to-sft/SKILL.md) · [构建指南](skills/dgsi-simulation-to-sft/references/SATELLITE_DATASET.md) · [21 条样本数据集说明](evaluation/diagnostic_intake_dev/DATASET_CARD.md) · [中文核对册](evaluation/diagnostic_intake_dev/DGSI-21-Review.md)
 
-从上游机器诊断、日志与运行上下文出发，`coverage` 统计六类任务及独立来源覆盖，`prepare` 隔离答案并输出生成请求和回包格式，`intake` 对照模型可见证据核查新报告，生成独立评阅材料。可选双份 GPT 辅助评阅仅产生开发预览。三个命令均可离线运行。
+准备同批 L0 事实卡与 L1 任务包后，运行 `build` 生成隔离的问题包和补采清单。加入 `--responses` 即可核查回包、建立候选索引并生成独立评阅材料。加入真实的双份辅助评阅记录后，符合要求的条目才会生成三消息开发预览。命令本身不调用模型，原有 `coverage`、`prepare`、`intake`、`demo` 均可继续使用。
 
-本批 21 条合成开发草稿覆盖 9 个事件族和 6 个来源簇。历史复用、下一步核查和交接摘要各只覆盖一个来源簇。新报告尚待评阅，正式训练准入仍为零。下方演示和冻结比较保留原版本的输出与评分。
+在完整仓库根目录安装 `requirements-validation.txt` 后，可复现现有 21 条合成草稿。每次指定一个新目录。
+
+```bash
+python scripts/run_dgsi_skill.py build --collection examples/l1_literature_synthetic_task_packets_c2_coverage_candidate_2026-11-18_r1.json --source-facts examples/l0_public_literature_fact_cards_c2_content_corrected_2026-11-18.json --responses evaluation/diagnostic_intake_dev/responses.jsonl --output .local/rev1_build
+```
+
+本批 21 条任务对应 19 组不同的可见输入、9 个事件族和 6 个来源簇。唯一的历史复用任务没有通过时间检查的历史案例。优先补充具有可信时间依据的历史材料，以及来自其他独立来源的核查建议和交接摘要。21 条均待独立评阅，正式训练准入为零。下方演示和冻结比较保留原版本的输出与评分。
 
 ## Reproduce the development delivery
 

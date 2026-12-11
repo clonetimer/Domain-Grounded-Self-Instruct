@@ -163,6 +163,11 @@ def audit_l1_model_visible_source_holdout(
     }
 
 
+def ordered_source_clusters(exposure: dict[str, Any]) -> list[dict[str, Any]]:
+    """Use the same cohort-local C01... labels in coverage and dataset builds."""
+    return sorted(exposure["model_visible_holdout_clusters"], key=lambda g: g["visible_source_ids"])
+
+
 def build_source_coverage_report(
     collection: dict[str, Any],
     source_fact_cards: list[dict[str, Any]],
@@ -184,9 +189,7 @@ def build_source_coverage_report(
 
     # Match the source ordering in the P5-C17 feasibility report without
     # returning publication IDs, case IDs, hashes, prompts or reference answers.
-    groups = sorted(
-        exposure["model_visible_holdout_clusters"], key=lambda g: g["visible_source_ids"]
-    )
+    groups = ordered_source_clusters(exposure)
     cluster_counts: Counter[str] = Counter()
     clusters = []
     for index, group in enumerate(groups, 1):
