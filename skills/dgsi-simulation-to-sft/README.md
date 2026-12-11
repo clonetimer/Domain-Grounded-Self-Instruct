@@ -2,6 +2,10 @@
 
 Portable production Skill for converting authorized spacecraft simulation and engineering materials into evidence-grounded fault-diagnosis instruction-tuning candidates.
 
+## 0.3.0-dev.1 synthetic candidate intake
+
+[中文操作指南](references/CANDIDATE_INTAKE.md) covers source-cluster coverage, projected-evidence validation, review handoff and optional paired GPT feedback. New candidates remain pending review until fresh receipts are supplied.
+
 ## v0.2.0 reproducible delivery
 
 Start with [the Chinese reproduction and reuse guide](references/CLOSEOUT_QUICKSTART.md). From the extracted toolkit root, install `requirements-validation.txt`, then run `python scripts/run_dgsi_skill.py demo --output local_demo`. This produces twenty recorded three-message development previews, the four DGSI candidates, and the paired GPT review report. Use `prepare` with authorized L0/L1 files for fresh generation requests. No human review is fabricated; formal dataset admission and training stay separate.

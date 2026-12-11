@@ -6,6 +6,7 @@ Errors deliberately omit case contents and identifiers, which may be restricted.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,11 @@ def validate_diagnostic_report_schema(payload: Any) -> None:
     error = next(_diagnostic_report_validator().iter_errors(payload), None)
     if error is not None:
         raise SchemaContractError(f"JSON_SCHEMA_TARGET_{str(error.validator).upper()}")
+
+
+def diagnostic_report_schema() -> dict[str, Any]:
+    """Give an author the current target format without any example answer."""
+    return deepcopy(_diagnostic_report_validator().schema)
 
 
 def validate_payload_schema(kind: str, payload: Any) -> None:

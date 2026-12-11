@@ -10,9 +10,11 @@ an as-of, provenance-rights, expert-approval or training-authorization gate.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
+from .l1_coverage_review import TASK_TYPES
+from .l1_model_projection_audit import audit_l1_synthetic_collection_projection
 from .l1_source_document_holdout import (
     L1DocumentHoldoutError,
     audit_l1_source_document_holdout,
@@ -50,26 +52,25 @@ def audit_l1_model_visible_source_holdout(
         if a != b:
             parent[max(a, b)] = min(a, b)
 
-    current_doc_tasks: dict[str, set[str]] = defaultdict(set)
+    first_exposure: dict[str, str] = {}
     task_source_ids: dict[str, set[str]] = defaultdict(set)
     seen_history_refs: dict[str, set[str]] = defaultdict(set)
     historical_public_documents: set[str] = set()
 
-    for group in base["source_document_groups"]:
-        current_doc_tasks[group["source_id"]].update(group["task_ids"])
     for cluster in base["holdout_clusters"]:
         task_list = cluster["task_ids"]
         for task_id in task_list[1:]:
             join(task_list[0], task_id)
 
     def expose_document(task_id: str, source_id: Any, *, history: bool) -> None:
-        if not isinstance(source_id, str) or source_id not in doc_ids:
+        if not isinstance(source_id, str) or not source_id.strip() or source_id not in doc_ids:
             raise L1DocumentHoldoutError("L1_VISIBLE_HOLDOUT_UNRESOLVED_PUBLIC_DOCUMENT")
         task_source_ids[task_id].add(source_id)
         if history:
             historical_public_documents.add(source_id)
-        for other_task in current_doc_tasks.get(source_id, set()):
-            join(task_id, other_task)
+        # A document can be shared exclusively through knowledge or history,
+        # without any primary task in this collection.
+        join(task_id, first_exposure.setdefault(source_id, task_id))
 
     for packet in packets:
         task_id = packet["task_id"]
@@ -159,4 +160,67 @@ def audit_l1_model_visible_source_holdout(
         "training_authorized": False,
         "expert_review_complete": False,
         "historical_asof_certified": False,
+    }
+
+
+def build_source_coverage_report(
+    collection: dict[str, Any],
+    source_fact_cards: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count task support in a validated, unsplit synthetic L1 cohort.
+
+    Use the original L1 exposure surface, including sources that later
+    generation steps may quarantine. Cluster labels are local to this cohort.
+    Leaving one out is a coverage calculation only, never a split assignment.
+    """
+    projection = audit_l1_synthetic_collection_projection(
+        collection, source_fact_cards=source_fact_cards
+    )
+    exposure = audit_l1_model_visible_source_holdout(collection, source_fact_cards)
+    task_types = {p["task_id"]: p["case"]["task_type"] for p in collection["packets"]}
+    totals = Counter(task_types.values())
+    if set(totals) - set(TASK_TYPES):
+        raise L1DocumentHoldoutError("L1_VISIBLE_HOLDOUT_UNKNOWN_TASK_TYPE")
+
+    # Match the source ordering in the P5-C17 feasibility report without
+    # returning publication IDs, case IDs, hashes, prompts or reference answers.
+    groups = sorted(
+        exposure["model_visible_holdout_clusters"], key=lambda g: g["visible_source_ids"]
+    )
+    cluster_counts: Counter[str] = Counter()
+    clusters = []
+    for index, group in enumerate(groups, 1):
+        counts = Counter(task_types[tid] for tid in group["task_ids"])
+        cluster_counts.update(counts.keys())
+        remaining = {t: totals[t] - counts[t] for t in TASK_TYPES}
+        missing = [t for t in TASK_TYPES if not remaining[t]]
+        clusters.append({
+            "cluster_id": f"C{index:02d}",
+            "task_count": len(group["task_ids"]),
+            "task_type_counts": {t: counts[t] for t in TASK_TYPES},
+            "remaining_task_type_counts": remaining,
+            "missing_task_types_after_holdout": missing,
+            "lost_task_types": [t for t in missing if totals[t]],
+        })
+
+    return {
+        "schema_version": "dgsi-source-coverage.v1",
+        "decision": "DEV_ONLY_SOURCE_COVERAGE",
+        "track": projection["track"],
+        "task_count": exposure["task_count"],
+        "event_family_count": projection["event_family_count"],
+        "primary_document_count": exposure["primary_document_count"],
+        "primary_document_cluster_count": exposure["primary_document_cluster_count"],
+        "model_visible_document_count": len({doc for g in groups for doc in g["visible_source_ids"]}),
+        "model_visible_document_cluster_count": len(groups),
+        "task_type_counts": {t: totals[t] for t in TASK_TYPES},
+        "source_cluster_counts_by_task_type": {t: cluster_counts[t] for t in TASK_TYPES},
+        "uncovered_task_types": [t for t in TASK_TYPES if not totals[t]],
+        "single_cluster_task_types": [t for t in TASK_TYPES if cluster_counts[t] == 1],
+        "clusters": clusters,
+        "not_for_sft": True,
+        "sft_records_emitted": 0,
+        "official_splits_assigned": False,
+        "gold_eligible": False,
+        "training_authorized": False,
     }

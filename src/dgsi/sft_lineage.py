@@ -7,12 +7,17 @@ between different incidents; that requires an authorized expert manifest.
 from __future__ import annotations
 
 import hashlib
-import re
+import json
 from collections import Counter
 from datetime import datetime
 from typing import Any
 
-from .diagnostic_context import validate_sft_example
+from .diagnostic_context import parse_validated_sft_example
+from .history_split_exposure import (
+    HistoryReferences,
+    HistorySplitExposureError,
+    audit_validated_history_references,
+)
 
 
 class SftLineageAuditError(ValueError):
@@ -24,8 +29,10 @@ def _fail(code: str) -> None:
     raise SftLineageAuditError(code)
 
 
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _digest(value: dict[str, Any]) -> str:
+    """Ignore JSON formatting while preserving array order and text values."""
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _synthetic_marker(example: dict[str, Any]) -> bool:
@@ -44,8 +51,8 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
     """Reject cross-split incident/source duplicates and identical prompt reuse.
 
     Episode identity comes from `source_group`; case IDs, upstream diagnosis
-    references, byte-identical source artifact hashes and normalized prompts
-    form independent safety nets against incorrect episode grouping.
+    references, byte-identical source artifact hashes, diagnostic inputs and
+    historical references form independent checks on episode grouping.
 
     Global knowledge passages and generic spacecraft context are deliberately
     not split keys: reusing a manual across incidents is not incident leakage.
@@ -59,7 +66,8 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
 
     first_split: dict[tuple[str, str], str] = {}
     seen_example_ids: set[str] = set()
-    same_task_prompt: dict[str, tuple[str, str]] = {}
+    same_task_prompt: dict[tuple[str, str], str] = {}
+    history: list[HistoryReferences] = []
     split_counts: Counter[str] = Counter()
     task_counts: Counter[str] = Counter()
     no_hash_count = 0
@@ -74,7 +82,7 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
 
     for example in examples:
         # Reject malformed/target-leaking inputs before comparing lineage.
-        validate_sft_example(example)
+        packet, target = parse_validated_sft_example(example)
         example_id = example["example_id"]
         if example_id in seen_example_ids:
             _fail("DUPLICATE_EXAMPLE_ID")
@@ -97,19 +105,22 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
         if not prov["diagnosis_result_refs"]:
             no_diagnosis_ref_count += 1
 
-        # Only compare same-task inputs. Ignore harmless formatting variance.
-        user = re.sub(r"\s+", " ", example["messages"][1]["content"]).strip()
-        assistant = re.sub(r"\s+", " ", example["messages"][2]["content"]).strip()
-        prompt_digest = _digest(task + "\x00" + user)
-        target_digest = _digest(assistant)
-        if prompt_digest in same_task_prompt:
-            previous_split, previous_target = same_task_prompt[prompt_digest]
-            if previous_split != split:
-                _fail("CROSS_SPLIT_USER_PROMPT")
-            if previous_target != target_digest:
+        # The prompt envelope is fixed by validation. Relabeling a case or
+        # changing the task must not move the same evidence to a new split.
+        inputs = packet["input"]
+        input_digest = _digest(inputs)
+        register("user_prompt", input_digest, split)
+        prompt_key = (task, input_digest)
+        target_digest = _digest(target)
+        if prompt_key in same_task_prompt:
+            if same_task_prompt[prompt_key] != target_digest:
                 _fail("CONFLICTING_TARGETS_FOR_IDENTICAL_PROMPT")
             _fail("DUPLICATE_IDENTICAL_SFT_EXAMPLE")
-        same_task_prompt[prompt_digest] = (split, target_digest)
+        same_task_prompt[prompt_key] = target_digest
+        history.append(HistoryReferences(
+            example["case_ref"], example["source_group"], split,
+            tuple(item["case_ref"] for item in inputs.get("historical_cases", [])),
+        ))
 
         if _synthetic_marker(example):
             synthetic_count += 1
@@ -126,6 +137,11 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
             if reviewed.tzinfo is None or reviewed.utcoffset() is None:
                 _fail("APPROVED_WITHOUT_TIMEZONE")
 
+    try:
+        exposure = audit_validated_history_references(history)
+    except HistorySplitExposureError as exc:
+        _fail(str(exc))
+
     return {
         "schema_version": "dgsi-sft-lineage-audit.v1",
         "decision": "PASS_STRUCTURAL_ONLY",
@@ -135,10 +151,17 @@ def audit_sft_lineage(examples: list[dict[str, Any]]) -> dict[str, Any]:
         "synthetic_or_illustrative_count": synthetic_count,
         "missing_diagnosis_ref_count": no_diagnosis_ref_count,
         "missing_source_hash_count": no_hash_count,
+        "history_reference_decision": exposure["decision"],
+        "history_reference_count": exposure["history_reference_count"],
+        "distinct_history_reference_count": exposure["distinct_history_reference_count"],
+        "shared_history_reference_across_split_count": exposure["shared_history_reference_across_split_count"],
+        "history_asof_and_identity_review_required": exposure["history_asof_and_identity_review_required"],
         "gold_eligible": False,
+        "training_authorized": False,
         "expert_event_family_review_required": True,
         "limitations": [
             "Source-group correctness and semantic duplicates require human adjudication.",
+            "Shared external history needs identity, cutoff and holdout review.",
             "Source hashes are treated conservatively as episode-specific; globally shared artifacts require explicit role separation.",
             "This gate cannot establish IP permission, real-flight provenance or independent expert correctness.",
         ],

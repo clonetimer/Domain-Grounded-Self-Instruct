@@ -1,6 +1,6 @@
 {
   "toolkit_id": "dgsi-simulation-to-sft",
-  "version": "0.2.1",
+  "version": "0.3.0-dev.1",
   "status": "DRAFT_CANDIDATE_GENERATION_ONLY",
   "primary_skill": "SKILL.md",
   "supported_source_types": [
@@ -51,8 +51,9 @@
   "dataset_and_skill_are_coequal_deliverables": true,
   "current_expert_intake_entrypoint": "scripts/audit_l1_c2_current_expert_intake.py",
   "current_expert_intake_scope": "current L0/L1-bound A/B handoff structure, completion and existing ten-dimension pair checks; private pending-action queue; no reviewer authentication, expert adjudication, rights clearance or training authorization",
-  "tooling_status": "RELEASED_REPRODUCIBLE_DEVELOPMENT_WORKFLOW",
-  "data_status": "SYNTHETIC_DEV_ONLY_GPT_REVIEWED",
+  "tooling_status": "DEVELOPMENT_CANDIDATE_INTAKE",
+  "data_status": "SYNTHETIC_DEV_ONLY_NEW_DRAFTS_PENDING_REVIEW",
+  "candidate_intake_guide": "references/CANDIDATE_INTAKE.md",
   "unified_entrypoint": "scripts/run_dgsi_skill.py",
   "replay_bundle": "evaluation/closeout_20261119",
   "review_modes": [

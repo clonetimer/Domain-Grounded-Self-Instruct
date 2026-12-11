@@ -15,6 +15,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from .l1_blind_review_manifest import build_l1_blind_review_manifest
 from .l1_model_projection_preview import SYSTEM_CONTENT
+from .schema_validation import diagnostic_report_schema
 from .sota_construction_scorecard import DIMENSIONS, CRITICAL
 
 
@@ -39,6 +40,11 @@ def candidate_digest(row: dict) -> str:
 
 
 def load_json(path: Path) -> Any:
+    return parse_json(path.read_text(encoding='utf-8-sig'))
+
+
+def parse_json(text: str) -> Any:
+    """Parse one document or JSONL record using the same strict rules."""
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -48,9 +54,13 @@ def load_json(path: Path) -> Any:
         return result
     def invalid(_):
         raise DeliveryError('NONFINITE_JSON')
-    value = json.loads(path.read_text(encoding='utf-8-sig'), object_pairs_hook=unique,
-                       parse_constant=invalid)
-    digest(value)  # Also reject overflow such as 1e999.
+    try:
+        value = json.loads(text, object_pairs_hook=unique, parse_constant=invalid)
+        digest(value)  # Also reject overflow such as 1e999.
+    except DeliveryError:
+        raise
+    except (ValueError, RecursionError):
+        raise DeliveryError('INVALID_JSON') from None
     return value
 
 
@@ -78,9 +88,11 @@ def project_user(packet: dict, index: int) -> tuple[dict, list[dict]]:
         meta = hit.get('hit_metadata', {})
         attestation = meta.get('time_provenance', {})
         reason = 'MISSING_TRUSTED_TIME'
-        traceable = (attestation.get('status') == 'TRUSTED_SOURCE_TIME'
-                     and bool(attestation.get('available_at_source_ref'))
-                     and bool(attestation.get('verified_at_source_ref')))
+        time_refs = ('available_at_source_ref', 'verified_at_source_ref')
+        traceable = (isinstance(attestation, dict)
+                     and attestation.get('status') == 'TRUSTED_SOURCE_TIME'
+                     and all(isinstance(attestation.get(k), str) and attestation[k].strip()
+                             for k in time_refs))
         if traceable:
             try:
                 cutoff = _time(inp['analysis_cutoff'])
@@ -99,14 +111,17 @@ def project_user(packet: dict, index: int) -> tuple[dict, list[dict]]:
                 'hardware_compatibility', 'outcome_status')})
             item['available_at'] = meta['available_at']
             item['verified_at'] = meta['verified_at']
-            item['time_provenance'] = deepcopy(attestation)
+            # L1 hit_metadata is open-ended and may include coordinator notes.
+            item['time_provenance'] = {k: attestation[k] for k in ('status', *time_refs)}
             inp['historical_cases'].append(item)
         else:
             blocked.append({'source_case_ref': hit['case_ref'],
                             'reason': reason, 'summary_withheld': True})
     inp['history_retrieval'] = {
         'status': 'HIT' if inp['historical_cases'] else ('BLOCKED' if blocked else 'NO_HIT'),
-        'eligible_hits': len(inp['historical_cases']), 'blocked_hits': blocked,
+        'eligible_hits': len(inp['historical_cases']),
+        # A source ID can itself disclose the prior event or its outcome.
+        'blocked_hits': [{'reason': h['reason'], 'summary_withheld': True} for h in blocked],
     }
     return {
         'data_classification': 'LITERATURE_DERIVED_SYNTHETIC_NOT_REAL_RECORD',
@@ -115,7 +130,8 @@ def project_user(packet: dict, index: int) -> tuple[dict, list[dict]]:
     }, blocked
 
 
-def _save(directory: Path, files: dict[str, Any]) -> None:
+def save_delivery(directory: Path, files: dict[str, Any]) -> None:
+    """Write a validated set of local deliverables without reusing an existing directory."""
     directory.mkdir(parents=True, exist_ok=False)
     for name, value in files.items():
         path = directory / name
@@ -128,8 +144,9 @@ def _save(directory: Path, files: dict[str, Any]) -> None:
                 stream.write(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n')
 
 
-def prepare(collection_path: Path, facts_path: Path, output: Path,
-            recipe_id: str = 'baseline') -> dict:
+def generation_inputs(collection_path: Path, facts_path: Path,
+                      recipe_id: str = 'baseline') -> dict:
+    """Rebuild generation requests from source for both preparation and intake."""
     from .instruction_design import authoring_recipe, RECIPES
     if recipe_id not in RECIPES:
         raise DeliveryError('INSTRUCTION_RECIPE_UNKNOWN')
@@ -147,7 +164,8 @@ def prepare(collection_path: Path, facts_path: Path, output: Path,
         bindings.append({'request_id': user['case_id'], 'task_id': packet['task_id'],
                          'packet_sha256': by_task[packet['task_id']]['packet_sha256'],
                          'source_public_sha256': by_task[packet['task_id']]['source_public_sha256'],
-                         'shared_input_sha256': digest(user), 'not_for_sft': True,
+                         'shared_input_sha256': requests[-1]['shared_input_sha256'],
+                         'blocked_history': rejected, 'not_for_sft': True,
                          'projection_changes': ['current-event literature conclusions quarantined',
                                                 'opaque case ID', 'untrusted history content withheld']})
     report = {'decision': 'GENERATION_INPUTS_PREPARED', 'request_count': len(requests),
@@ -161,8 +179,27 @@ def prepare(collection_path: Path, facts_path: Path, output: Path,
     if recipe is not None:
         files['authoring_recipe.json'] = recipe
         report['authoring_recipe_id'] = recipe_id
-    _save(output, files)
-    return report
+    return files
+
+
+def prepare(collection_path: Path, facts_path: Path, output: Path,
+            recipe_id: str = 'baseline') -> dict:
+    files = generation_inputs(collection_path, facts_path, recipe_id)
+    properties = {
+        'request_id': {'type': 'string'},
+        'shared_input_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+        'formal_target': diagnostic_report_schema(),
+    }
+    if recipe_id != 'baseline':
+        properties['method_record'] = {
+            'type': 'object', 'description': 'See authoring_recipe.json record_contract'}
+    files['response.schema.json'] = {
+        '$schema': 'https://json-schema.org/draft/2020-12/schema',
+        'type': 'object', 'additionalProperties': False,
+        'required': list(properties), 'properties': properties,
+    }
+    save_delivery(output, files)
+    return files['status.json']
 
 
 def summarize_ai_reviews(trials: list[dict], reviews: list[dict]) -> dict:
@@ -191,7 +228,7 @@ def summarize_ai_reviews(trials: list[dict], reviews: list[dict]) -> dict:
                     or r.get('candidate_sha256') != candidate_digest(row)):
                 raise DeliveryError('STALE_GPT_REVIEW')
             scores = r.get('scores', {})
-            if (set(scores) != set(DIMENSIONS)
+            if (not isinstance(scores, dict) or set(scores) != set(DIMENSIONS)
                     or any(type(v) is not int or v not in (0, 1, 2) for v in scores.values())):
                 raise DeliveryError('GPT_REVIEW_SCORES_INVALID')
             if (r.get('recommendation') not in ('ACCEPT', 'REVISE', 'REJECT')
@@ -372,7 +409,7 @@ def replay(bundle: Path, output: Path) -> dict:
                    'curated_dgsi_preview_records': len(curated),
                    'delivery_revision_review': revision_report,
                    'primary_comparison_changed_by_delivery_revisions': False})
-    _save(output, {'preview_messages.jsonl': previews,
+    save_delivery(output, {'preview_messages.jsonl': previews,
                   'dgsi_preview_messages.jsonl': [p for p, r in zip(previews,trials) if r['arm']==curated_arm],
                   'dgsi_curated_preview_messages.jsonl': sorted(curated.values(),key=lambda p:p['example_id']),
                   'gpt_review_report.json': report,
