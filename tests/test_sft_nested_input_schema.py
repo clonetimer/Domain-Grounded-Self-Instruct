@@ -65,6 +65,26 @@ class StandaloneSftInputSchemaTests(unittest.TestCase):
         )
         self.assert_invalid(example, "JSON_SCHEMA_INPUT_ENUM")
 
+    def test_score_zero_also_requires_semantics_but_null_may_omit_them(self):
+        for semantics in (None, " ", ""):
+            example = fixture()
+            edit_input(example, lambda x: x["machine_diagnosis"]["findings"][0].update(
+                score=0, score_semantics=semantics))
+            self.assert_invalid(example, "SFT_SCORE_SEMANTICS_REQUIRED")
+        example = fixture()
+        edit_input(example, lambda x: x["machine_diagnosis"]["findings"][0].pop("score_semantics"))
+        self.assert_invalid(example, "SFT_SCORE_SEMANTICS_REQUIRED")
+        edit_input(example, lambda x: x["machine_diagnosis"]["findings"][0].update(score=None))
+        validate_sft_example(example)
+
+    def test_escaped_target_keys_in_open_configuration_are_rejected_after_decoding(self):
+        example = fixture()
+        edit_input(example, lambda x: x["spacecraft_context"]["configuration"].update(
+            formal_target="private"))
+        user = example["messages"][1]
+        user["content"] = user["content"].replace("formal_target", r"formal\u005ftarget")
+        self.assert_invalid(example, "forbidden target or review field in input")
+
     def test_malformed_log_type_rejected(self):
         example = fixture()
         edit_input(

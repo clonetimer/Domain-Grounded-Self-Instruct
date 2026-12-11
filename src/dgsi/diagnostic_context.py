@@ -52,6 +52,15 @@ FORBIDDEN_TELEMETRY_KEYS = {
     "truth_used",
     "expected_output",
 }
+_PRIVATE_INPUT_KEYS = {
+    "formal_target", "review", "internal_review", "curator_prompts",
+    "alternative_hypotheses_to_check", "counterexamples", "reviewer_questions",
+    "answer_key", "target_report", "gold_answer", "method_record",
+}
+_FORBIDDEN_PROMPT_JSON_KEYS = re.compile(
+    r'"(?:' + "|".join(sorted(_PRIVATE_INPUT_KEYS | FORBIDDEN_TELEMETRY_KEYS)) + r')"\s*:',
+    re.IGNORECASE,
+)
 
 
 class DiagnosticContextValidationError(ValueError):
@@ -77,6 +86,12 @@ def _reject_raw_telemetry(value: Any, path: str = "$") -> None:
     if isinstance(value, dict):
         for key, child in value.items():
             normalized = str(key).strip().lower().replace("-", "_")
+            # Configuration is extensible. Check decoded keys as well as the
+            # serialized prompt, including Unicode escapes in standalone SFT.
+            _require(
+                normalized not in _PRIVATE_INPUT_KEYS,
+                "forbidden target or review field in input",
+            )
             _require(
                 normalized not in FORBIDDEN_TELEMETRY_KEYS,
                 f"raw telemetry field is forbidden in LLM input: {path}.{key}",
@@ -190,6 +205,65 @@ def _validate_disposal_contract(expected: dict[str, Any]) -> None:
         _require(bool(executed), "RECORDED disposal requires at least one EXECUTED measure")
     elif status == "RECOMMENDED_ONLY":
         _require(not executed and bool(measures), "RECOMMENDED_ONLY requires non-executed recommendations")
+
+
+def validate_generated_target(user: dict[str, Any], target: Any) -> None:
+    """Check a new synthetic report against the *projected* generation input.
+
+    The caller must rebuild user from the validated source packet. No lookup
+    against the withheld L1 answer, unprojected history or literature is made.
+    This checks structure and citation roles, not the meaning of log prose.
+    """
+    try:
+        validate_diagnostic_report_schema(target)
+    except SchemaContractError as exc:
+        raise DiagnosticContextValidationError(str(exc)) from None
+
+    def check_text(value: Any) -> None:
+        if isinstance(value, str):
+            _require(bool(value.strip()), "BLANK_REPORT_TEXT")
+        elif isinstance(value, dict):
+            for child in value.values():
+                check_text(child)
+        elif isinstance(value, list):
+            for child in value:
+                check_text(child)
+
+    check_text(target)
+    inputs = user["input"]
+    _validate_disposal_contract(target)
+    _validate_evidence_reference_integrity(inputs, target)
+
+    history = {item["case_ref"] for item in inputs.get("historical_cases", [])}
+    assessment = target["evidence_assessment"]
+    cause = target["cause_localization"]
+    candidates = cause["candidates"]
+    groups = [assessment["supporting_refs"], assessment["contradicting_refs"]]
+    groups.extend(candidate["supporting_refs"] for candidate in candidates)
+    groups.extend(measure["evidence_refs"] for measure in target["disposal_measures"])
+    for refs in groups:
+        _require(len(set(refs)) == len(refs), "DUPLICATE_REPORT_CITATION")
+        _require(history.isdisjoint(refs), "HISTORY_AS_CURRENT_EVIDENCE")
+
+    if cause["certainty"] == "CONFIRMED":
+        log_ids = {log["log_id"] for log in inputs["diagnostic_logs"]}
+        _require(
+            cause["status"] == "SUPPORTED" and bool(candidates)
+            and all(log_ids.intersection(c["supporting_refs"]) for c in candidates),
+            "UNSUPPORTED_CONFIRMED_CAUSE",
+        )
+    if user["task_type"] == "historical_case_reuse" and history:
+        relevance = target.get("historical_experience_relevance", [])
+        _require(
+            len(relevance) == len(history)
+            and {item["case_ref"] for item in relevance} == history
+            and all(item["transfer_limitations"] for item in relevance),
+            "INCOMPLETE_HISTORY_TRANSFER_ASSESSMENT",
+        )
+    if user["task_type"] == "next_step_recommendation":
+        _require(bool(target["follow_up_actions"]), "MISSING_FOLLOW_UP_ACTIONS")
+    if user["task_type"] == "handover_summary":
+        _require(bool(target.get("report_text")), "MISSING_HANDOVER_REPORT")
 
 
 def validate_diagnostic_case(case: dict[str, Any]) -> list[str]:
@@ -366,15 +440,6 @@ def validate_diagnostic_case(case: dict[str, Any]) -> list[str]:
 # user-facing evidence. This check catches serialized JSON fields embedded in
 # a chat message, including the nested full-case leak in the original fixture.
 # It is deliberately conservative and not a substitute for source inspection.
-_FORBIDDEN_PROMPT_JSON_KEYS = re.compile(
-    r'"(?:expected_output|review|internal_review|curator_prompts|alternative_hypotheses_to_check|counterexamples|reviewer_questions|answer_key|target_report|gold_answer|'
-    r'ground_truth|fault_truth|injection_truth|hidden_label|gold_label|'
-    r'labels_used|truth_used|raw_telemetry|telemetry_rows|waveforms?|'
-    r'time_series|timeseries|raw_signal|samples)"\s*:',
-    re.IGNORECASE,
-)
-
-
 def _reject_sft_target_leakage(user_prompt: str) -> None:
     match = _FORBIDDEN_PROMPT_JSON_KEYS.search(user_prompt)
     _require(
@@ -475,6 +540,12 @@ def _validate_sft_prompt_json_packet(user_content: str) -> dict[str, Any]:
     except SchemaContractError as exc:
         raise DiagnosticContextValidationError(str(exc)) from None
 
+    for finding in packet["input"]["machine_diagnosis"]["findings"]:
+        if finding.get("score") is not None:
+            semantics = finding.get("score_semantics")
+            _require(isinstance(semantics, str) and bool(semantics.strip()),
+                     "SFT_SCORE_SEMANTICS_REQUIRED")
+
     # FormatChecker may lack optional third-party validators; the source
     # contract must still reject malformed or timezone-naive event timestamps.
     try:
@@ -555,6 +626,11 @@ def _validate_sft_assistant_target(content: str) -> dict[str, Any]:
 
 def validate_sft_example(example: dict[str, Any]) -> None:
     """Validate a chat SFT example and enforce its provenance/review boundary."""
+    parse_validated_sft_example(example)
+
+
+def parse_validated_sft_example(example: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return validated JSON objects for in-memory lineage comparisons."""
     _require(isinstance(example, dict), "SFT example must be an object")
     _require(example.get("schema_version") == "dgsi-diagnostic-sft.v1", "unsupported SFT schema_version")
     _nonempty(example.get("example_id"), "example_id")
@@ -598,6 +674,7 @@ def validate_sft_example(example: dict[str, Any]) -> None:
         validate_payload_schema("sft", example)
     except SchemaContractError as exc:
         raise DiagnosticContextValidationError(str(exc)) from exc
+    return packet, target
 
 
 def audit_split_groups(examples: list[dict[str, Any]]) -> dict[str, Any]:

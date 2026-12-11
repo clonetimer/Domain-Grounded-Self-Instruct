@@ -5,7 +5,15 @@ description: Use when converting spacecraft simulation-platform design documents
 
 # DGSI Simulation-to-SFT Production Skill
 
-**Tooling release: v0.2.1. Data: candidate-generation / SYNTHETIC DEV_ONLY.** This Skill is a portable, provider-neutral production contract. It does not authorize Gold promotion, formal dataset splits, SFT export, or model training.
+**Tooling development version 0.3.0-dev.1. Data: candidate-generation / SYNTHETIC DEV_ONLY.** This Skill is a portable, provider-neutral production contract. It does not authorize Gold promotion, formal dataset splits, SFT export, or model training.
+
+## Inspect coverage and receive fresh synthetic reports
+
+Read `references/CANDIDATE_INTAKE.md` for the offline `coverage`, `prepare` and
+`intake` commands. Keep source material, authoring records and reviewer receipts
+separate. Rebuild inputs from the matching L0/L1 collection before accepting a
+response for review. Never treat a blocked history identifier as evidence.
+Keep the recorded comparison bundles and their scoring unchanged.
 
 ## Reproduce or reuse this release
 

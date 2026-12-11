@@ -1,46 +1,72 @@
 #!/usr/bin/env python3
-"""Run DGSI offline: prepare new synthetic packets, or replay the GPT-reviewed demo."""
+"""Run offline DGSI synthetic candidate preparation, intake, coverage or replay."""
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
-ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'src'))
-from dgsi.skill_delivery import prepare, replay
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from dgsi.candidate_intake import intake
+from dgsi.instruction_design import RECIPES
+from dgsi.l1_model_projection_audit import L1ProjectionAuditError
+from dgsi.l1_model_visible_source_holdout import build_source_coverage_report
+from dgsi.l1_source_document_holdout import L1DocumentHoldoutError
+from dgsi.skill_delivery import DeliveryError, load_json, prepare, replay, save_delivery
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__)
-    commands=parser.add_subparsers(dest='command',required=True)
-    demo=commands.add_parser('demo',help='Offline replay of recorded candidates and GPT reviews; no model call')
-    demo.add_argument('--bundle',type=Path,default=ROOT/'evaluation/closeout_20261119')
-    demo.add_argument('--output',type=Path,required=True)
-    intake=commands.add_parser('prepare',help='Validate supplied L0/L1 and prepare answer-free generation requests')
-    intake.add_argument('--collection',type=Path,required=True)
-    intake.add_argument('--source-facts',type=Path,required=True)
-    intake.add_argument('--output',type=Path,required=True)
-    intake.add_argument('--recipe',choices=['baseline','evolve','select','evolve-select'],
-                        default='baseline',help='Optional host-authoring sidecar; never added to SFT messages')
-    args=parser.parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    demo = commands.add_parser("demo", help="Replay frozen candidates and GPT reviews")
+    demo.add_argument("--bundle", type=Path, default=ROOT / "evaluation/closeout_20261119")
+    demo.add_argument("--output", type=Path, required=True)
+    sources = argparse.ArgumentParser(add_help=False)
+    sources.add_argument("--collection", type=Path, required=True)
+    sources.add_argument("--source-facts", type=Path, required=True)
+    sources.add_argument("--output", type=Path, required=True)
+    commands.add_parser("coverage", parents=[sources], help="Audit task support by source cluster")
+    authoring = argparse.ArgumentParser(add_help=False, parents=[sources])
+    authoring.add_argument("--recipe", choices=RECIPES, default="baseline",
+                           help="Host authoring policy kept outside the messages")
+    commands.add_parser("prepare", parents=[authoring], help="Prepare answer-free requests")
+    receive = commands.add_parser("intake", parents=[authoring],
+                                  help="Check returned reports against projected evidence")
+    receive.add_argument("--responses", type=Path, required=True, help="One JSONL record per request")
+    receive.add_argument("--reviews", type=Path, help="Optional paired GPT advisory reviews in JSONL")
+    args = parser.parse_args(argv)
     try:
         if args.output.exists() or args.output.is_symlink():
             raise FileExistsError
-        report=(replay(args.bundle,args.output) if args.command=='demo'
-                else prepare(args.collection,args.source_facts,args.output,args.recipe))
+        if args.command == "demo":
+            report = replay(args.bundle, args.output)
+        elif args.command == "coverage":
+            report = build_source_coverage_report(
+                load_json(args.collection), load_json(args.source_facts)["cards"])
+            save_delivery(args.output, {"source_coverage.json": report})
+        elif args.command == "intake":
+            report = intake(args.collection, args.source_facts, args.responses,
+                            args.output, args.recipe, args.reviews)
+        else:
+            report = prepare(args.collection, args.source_facts, args.output, args.recipe)
     except FileExistsError:
-        code='OUTPUT_ALREADY_EXISTS'
+        code = "OUTPUT_ALREADY_EXISTS"
     except FileNotFoundError:
-        code='INPUT_FILE_NOT_FOUND'
-    except Exception as exc:
-        # Payload-free errors from strict validators. Do not echo user sources.
-        code=str(exc) if str(exc).replace('_','').isalnum() and len(str(exc))<80 else 'INPUT_OR_REPLAY_INVALID'
+        code = "INPUT_FILE_NOT_FOUND"
+    except (DeliveryError, L1ProjectionAuditError, L1DocumentHoldoutError) as exc:
+        code = str(exc) if re.fullmatch("[A-Z0-9_]{1,120}", str(exc)) else "INPUT_OR_REPLAY_INVALID"
+    except Exception:
+        # Arbitrary exception text, paths and source material stay private.
+        code = "INPUT_OR_REPLAY_INVALID"
     else:
-        print(json.dumps(report,ensure_ascii=False))
+        print(json.dumps(report, ensure_ascii=False))
         return 0
-    print(json.dumps({'decision':'BLOCKED','error_code':code,'admitted_sft_records':0,'training_authorized':False}))
+    print(json.dumps({"decision": "BLOCKED", "error_code": code,
+                      "admitted_sft_records": 0, "training_authorized": False}))
     return 2
 
 
-if __name__=='__main__':
+if __name__ == "__main__":
     raise SystemExit(main())

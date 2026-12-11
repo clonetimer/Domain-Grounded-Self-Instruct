@@ -8,7 +8,7 @@ aggregate-only and no case identifier or diagnostic text is emitted.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any
+from typing import Any, NamedTuple
 
 from .diagnostic_context import validate_diagnostic_case
 
@@ -17,6 +17,15 @@ _ALLOWED_SPLITS = frozenset({"train", "validation", "test"})
 
 class HistorySplitExposureError(ValueError):
     """Stable rejection code; deliberately excludes source identifiers."""
+
+
+class HistoryReferences(NamedTuple):
+    """Only the identifiers needed to check a validated Case or SFT prompt."""
+
+    case_id: str
+    source_group: str
+    split: str
+    history_refs: tuple[str, ...]
 
 
 def _reject(code: str) -> None:
@@ -37,12 +46,7 @@ def audit_history_split_exposure(entries: list[dict[str, Any]]) -> dict[str, Any
     if not isinstance(entries, list):
         _reject("INVALID_CASE_BATCH")
 
-    case_splits: dict[str, str] = {}
-    group_splits: dict[str, str] = {}
-    case_groups: dict[str, str] = {}
-    declared: list[tuple[str, str, str, tuple[str, ...]]] = []
-    split_counts: Counter[str] = Counter()
-    history_occurrences: Counter[str] = Counter()
+    declared: list[HistoryReferences] = []
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"case", "split"}:
             _reject("INVALID_CASE_BATCH_ENTRY")
@@ -54,8 +58,20 @@ def audit_history_split_exposure(entries: list[dict[str, Any]]) -> dict[str, Any
             validate_diagnostic_case(case)
         except (ValueError, KeyError, TypeError, AttributeError):
             _reject("INVALID_DIAGNOSTIC_CASE")
-        case_id = case["case_id"]
-        source_group = case["provenance"]["source_group"]
+        declared.append(HistoryReferences(
+            case["case_id"], case["provenance"]["source_group"], split,
+            tuple(item["case_ref"] for item in case["input"].get("historical_cases", [])),
+        ))
+    return audit_validated_history_references(declared)
+
+
+def audit_validated_history_references(declared: list[HistoryReferences]) -> dict[str, Any]:
+    """Index all validated targets first so later rows cannot hide a held-out case."""
+    case_splits: dict[str, str] = {}
+    group_splits: dict[str, str] = {}
+    case_groups: dict[str, str] = {}
+    split_counts: Counter[str] = Counter()
+    for case_id, source_group, split, _ in declared:
         if case_id in case_splits and case_splits[case_id] != split:
             _reject("CROSS_SPLIT_CASE_ID")
         if source_group in group_splits and group_splits[source_group] != split:
@@ -65,21 +81,21 @@ def audit_history_split_exposure(entries: list[dict[str, Any]]) -> dict[str, Any
         case_splits[case_id] = split
         group_splits[source_group] = split
         case_groups[case_id] = source_group
-        history_refs = tuple(item["case_ref"] for item in case["input"].get("historical_cases", []))
-        declared.append((case_id, source_group, split, history_refs))
         split_counts[split] += 1
 
     history_ref_splits: dict[str, set[str]] = defaultdict(set)
+    history_count = 0
     for case_id, source_group, split, history_refs in declared:
         for ref in history_refs:
-            if ref in (case_id, source_group):
+            # Another prompt variant of this incident is still the same event.
+            if ref in (case_id, source_group) or case_groups.get(ref) == source_group:
                 _reject("SELF_REFERENTIAL_HISTORICAL_CASE")
             if ref in case_splits and case_splits[ref] != split:
                 _reject("CROSS_SPLIT_HISTORY_CASE_REFERENCE")
             if ref in group_splits and group_splits[ref] != split:
                 _reject("CROSS_SPLIT_HISTORY_EPISODE_REFERENCE")
             history_ref_splits[ref].add(split)
-            history_occurrences[split] += 1
+            history_count += 1
 
     shared_count = sum(len(splits) > 1 for splits in history_ref_splits.values())
     return {
@@ -88,11 +104,11 @@ def audit_history_split_exposure(entries: list[dict[str, Any]]) -> dict[str, Any
             "MANUAL_HISTORY_REFERENCE_REVIEW"
             if shared_count else "PASS_STRUCTURAL_ONLY"
         ),
-        "case_packet_count": len(entries),
+        "case_packet_count": len(declared),
         "distinct_case_count": len(case_splits),
         "incident_family_count": len(group_splits),
         "split_counts": {key: split_counts[key] for key in ("train", "validation", "test")},
-        "history_reference_count": sum(history_occurrences.values()),
+        "history_reference_count": history_count,
         "distinct_history_reference_count": len(history_ref_splits),
         "shared_history_reference_across_split_count": shared_count,
         "gold_eligible": False,

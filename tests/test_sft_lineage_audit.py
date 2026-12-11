@@ -36,6 +36,23 @@ def make_case(tag, split):
     return example
 
 
+def copy_input(source, destination):
+    """Retain destination identifiers while reserializing identical evidence."""
+    user = source["messages"][1]["content"]
+    start = user.index("{")
+    packet = json.loads(user[start:])
+    packet.update(case_id=destination["case_ref"], task_type=destination["task_type"])
+    destination["messages"][1]["content"] = user[:start] + json.dumps(
+        packet, sort_keys=True, ensure_ascii=True, indent=2
+    )
+
+
+def cite_history(example, ref):
+    # Update both the input and target references so the record remains valid.
+    for message in example["messages"][1:]:
+        message["content"] = message["content"].replace("HIST-ADCS-017", ref)
+
+
 class SftLineageTests(unittest.TestCase):
     def assert_rejected(self, examples, code):
         with self.assertRaisesRegex(SftLineageAuditError, code):
@@ -102,6 +119,94 @@ class SftLineageTests(unittest.TestCase):
         b["messages"][1]["content"] = a["messages"][1]["content"]
         b["case_ref"] = a["case_ref"]
         self.assert_rejected([a, b], "DUPLICATE_IDENTICAL_SFT_EXAMPLE")
+
+    def test_json_formatting_cannot_hide_duplicates_or_create_target_conflicts(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        b["case_ref"] = a["case_ref"]
+        b["source_group"] = a["source_group"]
+        copy_input(a, b)
+        target = json.loads(a["messages"][2]["content"])
+        b["messages"][2]["content"] = json.dumps(target, sort_keys=True, indent=2)
+        self.assert_rejected([a, b], "DUPLICATE_IDENTICAL_SFT_EXAMPLE")
+        target["phenomenon_analysis"] += " [SYNTHETIC change]"
+        b["messages"][2]["content"] = json.dumps(target, sort_keys=True)
+        self.assert_rejected([a, b], "CONFLICTING_TARGETS_FOR_IDENTICAL_PROMPT")
+
+    def test_context_text_spacing_is_preserved_during_json_normalization(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        b["case_ref"] = a["case_ref"]
+        b["source_group"] = a["source_group"]
+        b["messages"][1]["content"] = a["messages"][1]["content"].replace(
+            "SYNTHETIC case variant", "SYNTHETIC  case variant"
+        )
+        self.assertEqual(audit_sft_lineage([a, b])["example_count"], 2)
+
+    def test_renamed_inputs_cannot_cross_splits_even_with_a_new_task(self):
+        a, b = make_case("one", "train"), make_case("two", "test")
+        for task in (a["task_type"], "handover_summary"):
+            with self.subTest(task=task):
+                b["task_type"] = task
+                copy_input(a, b)
+                self.assert_rejected([a, b], "CROSS_SPLIT_USER_PROMPT")
+
+    def test_same_split_same_evidence_permits_different_tasks(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        b["case_ref"] = a["case_ref"]
+        b["source_group"] = a["source_group"]
+        b["task_type"] = "handover_summary"
+        copy_input(a, b)
+        self.assertEqual(audit_sft_lineage([a, b])["example_count"], 2)
+
+    def test_history_cannot_expose_a_case_or_episode_in_another_split(self):
+        for key, code in (("case_ref", "CROSS_SPLIT_HISTORY_CASE_REFERENCE"),
+                          ("source_group", "CROSS_SPLIT_HISTORY_EPISODE_REFERENCE")):
+            with self.subTest(key=key):
+                a, b = make_case("one", "train"), make_case("two", "test")
+                cite_history(a, b[key])
+                self.assert_rejected([a, b], code)
+                self.assert_rejected([b, a], code)
+
+    def test_self_history_rejected_by_case_or_episode(self):
+        for key in ("case_ref", "source_group"):
+            with self.subTest(key=key):
+                a = make_case("one", "validation")
+                cite_history(a, a[key])
+                self.assert_rejected([a], "SELF_REFERENTIAL_HISTORICAL_CASE")
+
+    def test_same_episode_variant_cannot_serve_as_prior_case(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        b["source_group"] = a["source_group"]
+        cite_history(a, b["case_ref"])
+        self.assert_rejected([a, b], "SELF_REFERENTIAL_HISTORICAL_CASE")
+
+    def test_same_case_cannot_claim_two_incident_families(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        b["messages"][1]["content"] = b["messages"][1]["content"].replace(
+            b["case_ref"], a["case_ref"]
+        )
+        b["case_ref"] = a["case_ref"]
+        self.assert_rejected([a, b], "CASE_INCIDENT_FAMILY_CHANGED")
+
+    def test_shared_external_history_only_requests_review_without_exposing_ids(self):
+        a, b = make_case("one", "train"), make_case("two", "validation")
+        report = audit_sft_lineage([a, b])
+        self.assertEqual(report["decision"], "PASS_STRUCTURAL_ONLY")
+        self.assertEqual(report["history_reference_decision"], "MANUAL_HISTORY_REFERENCE_REVIEW")
+        self.assertEqual(report["history_reference_count"], 2)
+        self.assertEqual(report["shared_history_reference_across_split_count"], 1)
+        self.assertEqual(report["distinct_history_reference_count"], 1)
+        self.assertTrue(report["history_asof_and_identity_review_required"])
+        self.assertFalse(report["training_authorized"])
+        self.assertNotIn("HIST-ADCS-017", str(report))
+        self.assertNotIn(a["case_ref"], str(report))
+
+    def test_same_split_reference_to_known_case_still_needs_asof_review(self):
+        a, b = make_case("one", "train"), make_case("two", "train")
+        cite_history(a, b["case_ref"])
+        report = audit_sft_lineage([a, b])
+        self.assertEqual(report["history_reference_decision"], "PASS_STRUCTURAL_ONLY")
+        self.assertEqual(report["shared_history_reference_across_split_count"], 0)
+        self.assertTrue(report["history_asof_and_identity_review_required"])
 
     def test_duplicate_example_id_even_with_different_prompt_rejected(self):
         a, b = make_case("one", "train"), make_case("two", "train")

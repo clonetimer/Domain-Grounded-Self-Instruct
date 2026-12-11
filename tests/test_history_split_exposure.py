@@ -89,6 +89,15 @@ class HistorySplitExposureSyntheticTests(unittest.TestCase):
         add_history(item, item["provenance"]["source_group"])
         self.assert_blocked([record(item, "train")], "SELF_REFERENTIAL_HISTORICAL_CASE")
 
+    def test_other_case_id_for_same_incident_is_not_historical_evidence(self):
+        first, alternate = case_for("one"), case_for("alternate")
+        alternate["provenance"]["source_group"] = first["provenance"]["source_group"]
+        add_history(first, alternate["case_id"])
+        self.assert_blocked(
+            [record(first, "train"), record(alternate, "train")],
+            "SELF_REFERENTIAL_HISTORICAL_CASE",
+        )
+
     def test_reusing_unknown_external_history_across_splits_requires_review(self):
         a, b = case_for("train"), case_for("heldout")
         add_history(a, "SYNTH-EXTERNAL-MEMORY-001")

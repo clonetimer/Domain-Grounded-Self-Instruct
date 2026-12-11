@@ -57,6 +57,7 @@ VALIDATOR_FILES = (
     "src/dgsi",
     "scripts/run_dgsi_skill.py",
     "tests/test_skill_delivery.py",
+    "tests/test_candidate_intake.py",
     "tests/test_instruction_design.py",
     "evaluation/closeout_20261119",
     "evaluation/refinement_20261119",
