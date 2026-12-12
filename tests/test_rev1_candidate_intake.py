@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from dgsi.candidate_intake import intake
+from dgsi.dataset_builder import build_dataset
 from dgsi.skill_delivery import load_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,33 @@ DRAFTS = ROOT / "evaluation/diagnostic_intake_dev/responses.jsonl"
 
 
 class Rev1CandidateIntakeTests(unittest.TestCase):
+    def test_rev1_card_is_reproducible_without_fabricating_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "rev1"
+            report = build_dataset(COLLECTION, FACTS, out, responses_path=DRAFTS)
+            self.assertEqual(report["candidate_count"], 21)
+            self.assertEqual(report["unique_input_count"], 19)
+            self.assertEqual(report["event_family_count"], 9)
+            self.assertEqual(report["source_cluster_count"], 6)
+            self.assertEqual(report["pending_review_count"], 21)
+            self.assertEqual(report["blocked_history_items"], 3)
+            self.assertEqual(report["distinct_blocked_history_refs"], 2)
+            self.assertEqual(report["admitted_sft_records"], 0)
+            self.assertFalse(report["training_authorized"])
+            self.assertEqual((out / "dataset_card.md").read_text(encoding="utf-8"),
+                             (DRAFTS.parent / "DATASET_CARD.md").read_text(encoding="utf-8"))
+            plan = load_json(out / "coordinator/acquisition_plan.json")
+            self.assertEqual([(g["task_type"], g["cluster_gap"]) for g in plan["priorities"]],
+                             [("historical_case_reuse", 2), ("next_step_recommendation", 1),
+                              ("handover_summary", 1)])
+            rows = [json.loads(line) for line in
+                    (out / "coordinator/candidate_index.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows[2]["evidence_group"], rows[12]["evidence_group"])
+            self.assertEqual(rows[7]["evidence_group"], rows[13]["evidence_group"])
+            self.assertIn("CHECK_TRANSFER_LIMITS", rows[11]["review_checks"])
+            self.assertEqual(rows[11]["visible_history_count"], 0)
+            self.assertEqual(rows[11]["blocked_history_count"], 1)
+
     def test_all_six_tasks_and_current_event_scope_without_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "intake"

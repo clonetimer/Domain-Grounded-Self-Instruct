@@ -23,3 +23,4 @@ run_bundles/
 
 # Local blind-evaluation outputs may contain model-generated candidate text
 reports/skill_blind_eval/
+/local_pairs/

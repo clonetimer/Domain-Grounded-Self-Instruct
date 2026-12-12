@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import copy
 import json
 from pathlib import Path
 from typing import Iterator
@@ -99,8 +100,16 @@ def intake(collection_path: Path, facts_path: Path, responses_path: Path,
            output: Path, recipe_id: str = "baseline", reviews_path: Path | None = None) -> dict:
     """Reproject the entire cohort, then validate the batch before writing files."""
     prepared = generation_inputs(collection_path, facts_path, recipe_id)
+    files = intake_batch(prepared, responses_path, recipe_id, reviews_path)
+    save_delivery(output, files)
+    return files["status.json"]
+
+
+def intake_batch(prepared: dict, responses_path: Path, recipe_id: str,
+                 reviews_path: Path | None = None) -> dict:
+    """Validate all returns and optional reviews against a prepared snapshot."""
     requests = prepared["generation_requests.jsonl"]
-    bindings = prepared["coordinator/bindings.json"]
+    bindings = copy.deepcopy(prepared["coordinator/bindings.json"])
     manifest = prepared["coordinator/human_review_manifest.json"]
     responses = _responses(responses_path, requests, recipe_id)
     trials, items = [], []
@@ -172,5 +181,4 @@ def intake(collection_path: Path, facts_path: Path, responses_path: Path,
                       reviewed_preview_count=len(accepted),
                       revision_required_count=len(items) - len(accepted),
                       reviewer_disagreement_count=summary["disagreement_count"])
-    save_delivery(output, files)
-    return report
+    return files

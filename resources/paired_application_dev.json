@@ -1,0 +1,78 @@
+{
+  "schema_version": "dgsi-paired-scenarios.v1",
+  "purpose": "development",
+  "groups": [
+    {
+      "group_id": "H1", "event_family": "SYNTH-H-01", "source_cluster": "DEV-HEATER",
+      "mechanism": "heater", "task": "compare",
+      "fixed": {"elapsed_s": 90, "delay_s": 60, "temp_rise_c": 1.2, "off_limit_w": 0.2, "dedicated_channel": true},
+      "vary": "power_w", "values": [9, 0, null]
+    },
+    {
+      "group_id": "H2", "event_family": "SYNTH-H-02", "source_cluster": "DEV-HEATER",
+      "mechanism": "heater", "task": "judge",
+      "fixed": {"delay_s": 40, "temp_rise_c": 0.6, "off_limit_w": 0.1, "power_w": 3.4, "dedicated_channel": true},
+      "vary": "elapsed_s", "values": [40, 55]
+    },
+    {
+      "group_id": "H3", "event_family": "SYNTH-H-03", "source_cluster": "DEV-HEATER",
+      "mechanism": "heater", "task": "missing",
+      "fixed": {"elapsed_s": 80, "delay_s": 25, "temp_rise_c": 0, "off_limit_w": 0.3, "power_w": 0.3},
+      "vary": "dedicated_channel", "values": [true, null]
+    },
+    {
+      "group_id": "S1", "event_family": "SYNTH-S-01", "source_cluster": "DEV-SOLAR",
+      "mechanism": "solar", "task": "judge",
+      "fixed": {"comparable": true, "lower_bound_w": 150, "power_w": 0},
+      "vary": "sunlit", "values": [false, true]
+    },
+    {
+      "group_id": "S2", "event_family": "SYNTH-S-02", "source_cluster": "DEV-SOLAR",
+      "mechanism": "solar", "task": "compare",
+      "fixed": {"sunlit": true, "comparable": true, "lower_bound_w": 220},
+      "vary": "power_w", "values": [220, null, 190]
+    },
+    {
+      "group_id": "S3", "event_family": "SYNTH-S-03", "source_cluster": "DEV-SOLAR",
+      "mechanism": "solar", "task": "missing",
+      "fixed": {"sunlit": true, "comparable": true, "power_w": 240},
+      "vary": "lower_bound_w", "values": [null, 255, 230]
+    },
+    {
+      "group_id": "S4", "event_family": "SYNTH-S-04", "source_cluster": "DEV-SOLAR",
+      "mechanism": "solar", "task": "compare",
+      "fixed": {"sunlit": true, "power_w": 168, "lower_bound_w": 180},
+      "vary": "comparable", "values": [false, true]
+    },
+    {
+      "group_id": "D1", "event_family": "SYNTH-D-01", "source_cluster": "DEV-DOWNLINK",
+      "mechanism": "downlink", "task": "calculate",
+      "fixed": {"in_area": false, "permitted": false, "request_mbps": null, "actual_mbps": 0, "tolerance_mbps": 0},
+      "vary": "plan_mbps", "values": [3.2, 4.8]
+    },
+    {
+      "group_id": "D2", "event_family": "SYNTH-D-02", "source_cluster": "DEV-DOWNLINK",
+      "mechanism": "downlink", "task": "calculate",
+      "fixed": {"in_area": true, "permitted": true, "plan_mbps": 3.2, "request_mbps": 2.5, "tolerance_mbps": 0.1},
+      "vary": "actual_mbps", "values": [2.4, 2.1, null]
+    },
+    {
+      "group_id": "D3", "event_family": "SYNTH-D-03", "source_cluster": "DEV-DOWNLINK",
+      "mechanism": "downlink", "task": "compare",
+      "fixed": {"in_area": true, "plan_mbps": 5, "request_mbps": 4.2, "actual_mbps": 0, "tolerance_mbps": 0.2},
+      "vary": "permitted", "values": [true, false]
+    },
+    {
+      "group_id": "D4", "event_family": "SYNTH-D-04", "source_cluster": "DEV-DOWNLINK",
+      "mechanism": "downlink", "task": "missing",
+      "fixed": {"in_area": true, "permitted": true, "plan_mbps": 7, "actual_mbps": 5.5, "tolerance_mbps": 0.15},
+      "vary": "request_mbps", "values": [null, 5, 6]
+    },
+    {
+      "group_id": "D5", "event_family": "SYNTH-D-05", "source_cluster": "DEV-DOWNLINK",
+      "mechanism": "downlink", "task": "judge",
+      "fixed": {"permitted": true, "plan_mbps": 4, "request_mbps": 3.6, "actual_mbps": 0, "tolerance_mbps": 0.1},
+      "vary": "in_area", "values": [true, false]
+    }
+  ]
+}

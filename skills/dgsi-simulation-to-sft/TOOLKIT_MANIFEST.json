@@ -1,6 +1,6 @@
 {
   "toolkit_id": "dgsi-simulation-to-sft",
-  "version": "0.3.0-dev.1",
+  "version": "0.3.0-dev.3",
   "status": "DRAFT_CANDIDATE_GENERATION_ONLY",
   "primary_skill": "SKILL.md",
   "supported_source_types": [
@@ -51,7 +51,16 @@
   "dataset_and_skill_are_coequal_deliverables": true,
   "current_expert_intake_entrypoint": "scripts/audit_l1_c2_current_expert_intake.py",
   "current_expert_intake_scope": "current L0/L1-bound A/B handoff structure, completion and existing ten-dimension pair checks; private pending-action queue; no reviewer authentication, expert adjudication, rights clearance or training authorization",
-  "tooling_status": "DEVELOPMENT_CANDIDATE_INTAKE",
+  "tooling_status": "DEVELOPMENT_CANDIDATE_BUILD",
+  "paired_application": {
+    "protocol": "dgsi-paired-application.v1",
+    "guide": "references/PAIRED_APPLICATION.md",
+    "public_scenarios": "resources/paired_application_dev.json",
+    "commands": ["paired-build", "paired-score"],
+    "public_scenarios_for_evaluation": false
+  },
+  "dataset_build_guide": "references/SATELLITE_DATASET.md",
+  "authoring_template": "templates/SATELLITE_AUTHORING.md",
   "data_status": "SYNTHETIC_DEV_ONLY_NEW_DRAFTS_PENDING_REVIEW",
   "candidate_intake_guide": "references/CANDIDATE_INTAKE.md",
   "unified_entrypoint": "scripts/run_dgsi_skill.py",

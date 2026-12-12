@@ -215,6 +215,13 @@ class PortableToolkitPackageBuildTests(unittest.TestCase):
                 version = (ROOT / "skills/dgsi-simulation-to-sft/VERSION").read_text(encoding="utf-8").strip()
                 self.assertEqual(version, manifest_contract["version"])
                 self.assertTrue(manifest_contract["dataset_and_skill_are_coequal_deliverables"])
+                paired = manifest_contract["paired_application"]
+                self.assertIn("skills/dgsi-simulation-to-sft/" + paired["guide"], names)
+                self.assertIn(paired["guide"], skill_text)
+                self.assertFalse(paired["public_scenarios_for_evaluation"])
+                catalog = json.loads(archive.read(paired["public_scenarios"]))
+                self.assertEqual(catalog["purpose"], "development")
+                self.assertFalse(any(name.startswith("local_pairs/") for name in names))
                 self.assertFalse(
                     any(
                         name.startswith("examples/")
@@ -246,6 +253,18 @@ class PortableToolkitPackageBuildTests(unittest.TestCase):
                     archive.extractall(extracted_dir)
                     extracted_root = Path(extracted_dir)
                     clean_env = {k: v for k, v in __import__("os").environ.items() if k != "PYTHONPATH"}
+                    paired_output = extracted_root / "local_pairs/dev"
+                    paired_build = subprocess.run(
+                        [sys.executable, str(extracted_root / "scripts/run_dgsi_skill.py"),
+                         "paired-build", "--output", str(paired_output)],
+                        cwd=extracted_root, env=clean_env, capture_output=True,
+                        text=True, encoding="utf-8", timeout=60, check=False,
+                    )
+                    self.assertEqual(paired_build.returncode, 0, paired_build.stderr[:500])
+                    freeze = json.loads((paired_output / "coordinator/freeze.json").read_text(encoding="utf-8"))
+                    self.assertEqual(freeze["protocol"], paired["protocol"])
+                    self.assertEqual((freeze["group_count"], freeze["request_count"]), (12, 29))
+                    self.assertFalse(freeze["training_authorized"])
                     help_result = subprocess.run(
                         [sys.executable, str(extracted_root / "scripts/create_l1_model_preview.py"), "--help"],
                         cwd=extracted_root, env=clean_env, capture_output=True, text=True, timeout=30, check=False,
