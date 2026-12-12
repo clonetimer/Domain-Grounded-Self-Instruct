@@ -53,6 +53,10 @@ DOCS = (
     "docs/P5C2_CONTENT_CORRECTION_2026-11-18.md",
 )
 VALIDATOR_FILES = (
+    "resources/paired_application_dev.json",
+    "tests/test_paired_rules.py",
+    "tests/test_paired_scoring.py",
+    "tests/test_paired_application.py",
     "requirements-validation.txt",
     "src/dgsi",
     "scripts/run_dgsi_skill.py",

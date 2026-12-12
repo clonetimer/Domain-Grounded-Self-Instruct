@@ -15,6 +15,7 @@ from dgsi.instruction_design import RECIPES
 from dgsi.l1_model_projection_audit import L1ProjectionAuditError
 from dgsi.l1_model_visible_source_holdout import build_source_coverage_report
 from dgsi.l1_source_document_holdout import L1DocumentHoldoutError
+from dgsi.paired_application import PUBLIC_DEV, build_pairs, score_pairs
 from dgsi.skill_delivery import DeliveryError, load_json, prepare, replay, save_delivery
 
 
@@ -24,6 +25,20 @@ def main(argv=None):
     demo = commands.add_parser("demo", help="Replay frozen candidates and GPT reviews")
     demo.add_argument("--bundle", type=Path, default=ROOT / "evaluation/closeout_20261119")
     demo.add_argument("--output", type=Path, required=True)
+    paired = argparse.ArgumentParser(add_help=False)
+    paired.add_argument("--development", type=Path, default=PUBLIC_DEV,
+                        help="Development scenarios to exclude from evaluation")
+    paired.add_argument("--holdout", type=Path, help="Separate, private holdout scenario catalog")
+    paired.add_argument("--output", type=Path, required=True)
+    commands.add_parser("paired-build", parents=[paired],
+                        help="Build synthetic contrast groups or a question-only holdout")
+    score = commands.add_parser("paired-score", parents=[paired],
+                                help="Score a complete batch against the frozen protocol")
+    score.add_argument("--batch", type=Path, required=True, help="Directory from paired-build")
+    score.add_argument("--predictions", type=Path, required=True, help="Model responses in JSONL")
+    score.add_argument("--reviews", type=Path, help="Optional bound explanation judgments in JSONL")
+    score.add_argument("--baseline", type=Path, help="Baseline responses for the same holdout")
+
     sources = argparse.ArgumentParser(add_help=False)
     sources.add_argument("--collection", type=Path, required=True)
     sources.add_argument("--source-facts", type=Path, required=True)
@@ -56,6 +71,12 @@ def main(argv=None):
             report = build_source_coverage_report(
                 load_json(args.collection), load_json(args.source_facts)["cards"])
             save_delivery(args.output, {"source_coverage.json": report})
+        elif args.command == "paired-build":
+            report = build_pairs(args.output, args.development, args.holdout)
+        elif args.command == "paired-score":
+            report = score_pairs(args.batch, args.predictions, args.output,
+                                 development=args.development, holdout=args.holdout,
+                                 reviews=args.reviews, baseline=args.baseline)
         elif args.command == "intake":
             report = intake(args.collection, args.source_facts, args.responses,
                             args.output, args.recipe, args.reviews)

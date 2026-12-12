@@ -47,6 +47,12 @@ The current LLM-facing contracts are:
 Raw telemetry remains in the upstream ML pipeline. DGSI may retain restricted artifact references for lineage, but must not inline raw waveforms/high-rate telemetry into the LLM prompt. Uncalibrated ML scores are not probabilities; fault candidates are not confirmed root causes; historical unresolved cases remain unresolved.
 
 
+## 配对应用样本与留出评测
+
+用 `python scripts/run_dgsi_skill.py paired-build --output local_pairs` 生成 12 组、29 条合成开发候选。同组固定待判命题与工况，只改变一个观测。三态码有明确的证据边界，下传任务分别计算计划差额和有效请求差额。见[配对构建、隔离与评分指南](skills/dgsi-simulation-to-sft/references/PAIRED_APPLICATION.md)。
+
+开发题已公开，仅用于审阅和回归。新评测须另备留出目录，使用相同题面比较两个模型。原有报告、评测和训练准入保持不变。
+
 ## P5-C2 current engineering candidate
 
 The historical **0.2.0-rc.4** review candidate contains **21 literature-derived synthetic tasks, 9 source event families, 12 bound L0 fact cards and 7 primary source ID groups**. Six additions cover two conflict-reconciliation situations and four explicit justified-abstention situations using existing task types and instructions. The corrected original 15 packets and matching L0 bytes are unchanged. Cassini chronology has three separately listed corroborating sources. These counts describe coverage, not statistically independent incidents. Independent expert adjudications, rights-cleared publications, official dataset splits and authorized SFT rows remain **zero**; training is not authorized.
