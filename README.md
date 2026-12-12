@@ -1,8 +1,8 @@
 # Domain-Grounded Self-Instruct
 
-## 卫星故障诊断微调候选数据集 · 0.3.0-dev.2
+## 卫星故障诊断微调候选数据集 · 0.3.0-dev.3
 
-[SKILL 入口](skills/dgsi-simulation-to-sft/SKILL.md) · [构建指南](skills/dgsi-simulation-to-sft/references/SATELLITE_DATASET.md) · [21 条样本数据集说明](evaluation/diagnostic_intake_dev/DATASET_CARD.md) · [中文核对册](evaluation/diagnostic_intake_dev/DGSI-21-Review.md)
+[SKILL 入口](skills/dgsi-simulation-to-sft/SKILL.md) · [构建指南](skills/dgsi-simulation-to-sft/references/SATELLITE_DATASET.md) · [配对样本与留出评分](skills/dgsi-simulation-to-sft/references/PAIRED_APPLICATION.md) · [21 条样本数据集说明](evaluation/diagnostic_intake_dev/DATASET_CARD.md) · [中文核对册](evaluation/diagnostic_intake_dev/DGSI-21-Review.md)
 
 准备同批 L0 事实卡与 L1 任务包后，运行 `build` 生成隔离的问题包和补采清单。加入 `--responses` 即可核查回包、建立候选索引并生成独立评阅材料。加入真实的双份辅助评阅记录后，符合要求的条目才会生成三消息开发预览。命令本身不调用模型，原有 `coverage`、`prepare`、`intake`、`demo` 均可继续使用。
 

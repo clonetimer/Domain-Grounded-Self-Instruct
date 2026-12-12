@@ -1,17 +1,19 @@
 ---
 name: dgsi-simulation-to-sft
-description: 构建、扩充、审核卫星与航天器故障诊断大模型微调候选数据集。用于把授权文献、在轨或试验日志、仿真记录、上游诊断与运行上下文整理为可追溯的事实卡和诊断任务，生成中文指令与证据约束答案，核查历史泄漏、来源覆盖、重复样本和评审结果。Use for spacecraft fault diagnosis SFT dataset construction, evidence-grounded instruction generation, coverage planning and candidate review.
+description: 构建、扩充、审核卫星与航天器故障诊断大模型微调候选数据集。用于把授权文献、在轨或试验日志、仿真记录、上游诊断与运行上下文整理为可追溯的事实卡和诊断任务，生成中文指令与证据约束答案，核查历史泄漏、来源覆盖、重复样本和评审结果。支持加热器、太阳阵和下传速率的单变量配对样本构建与留出评测。Use for spacecraft fault diagnosis SFT dataset construction, evidence-grounded instruction generation, coverage planning and candidate review.
 ---
 
 # 卫星故障诊断微调候选数据集构建
 
-版本 `0.3.0-dev.2`。面向接收上游检测结果的二次研判模型。用工程师在研判时能看到的证据构造问题，用结构化诊断报告作为候选答案。保留不确定性，也收集应当拒绝迁移、要求补证和无法定位的案例。
+版本 `0.3.0-dev.3`。面向接收上游检测结果的二次研判模型。用工程师在研判时能看到的证据构造问题，用结构化诊断报告作为候选答案。保留不确定性，也收集应当拒绝迁移、要求补证和无法定位的案例。
 
 ## 先按材料选择入口
 
 | 已有材料 | 立即执行 | 应交付 |
 |---|---|---|
 | 文献、设计说明、试验报告或事件记录 | 按下方 INGEST 建立来源台账，提取可定位的事实，逐事件选任务 | L0 草稿、证据缺口、可构造的任务和受限材料清单 |
+| 配对诊断样本或独立留出场景 | 读 [配对指南](references/PAIRED_APPLICATION.md)，运行 `paired-build` | 开发候选，或不含答案的留出题面 |
+| 已冻结的配对批次与模型回包 | 运行 `paired-score`，仅留出批次可加 `--baseline` | 单题、整组、状态转换、差额评分与正文复核队列 |
 | 已绑定来源的文献合成 L0/L1 | 读 [构建指南](references/SATELLITE_DATASET.md)，运行 `build` | 生成包、任务覆盖与补采计划 |
 | 只有隔离的生成包 | 只读包内材料，逐条执行 [撰写指引](templates/SATELLITE_AUTHORING.md) | 符合回包格式的 `responses.jsonl` |
 | 同批 L0/L1 和完整回包 | 运行 `build --responses` | 候选核对材料、索引、数据集说明 |
@@ -19,6 +21,12 @@ description: 构建、扩充、审核卫星与航天器故障诊断大模型微�
 | 已有模拟器运行目录或真实工程证据 | 按下方来源分流进行本地核验 | 独立的证据清单、缺口与审核状态 |
 
 优先完成当前材料允许的步骤。没有实质材料且用户仅想验证工具时，运行指南中的四例演示。不得把演示结果计入用户的新批次。
+
+## 配对应用与留出评测
+
+- 在工具包根目录运行 `python scripts/run_dgsi_skill.py paired-build --output local_pairs/dev`。按组核对 12 组、29 条公开合成题。每组仅改变一个观测，检查判定应改变还是保持不变。与 L0/L1 报告分开统计。
+- `SUPPORTED`、`NOT_SUPPORTED`、`UNRESOLVED` 只描述证据对当前命题的支持程度。缺少有效日照时无法判定太阳阵效率。下传计划差额与有效请求差额分开计算，不可计算的量写 `null`，保留真实零值。
+- 新评测使用未曝光的独立场景和 `--holdout`，只给推理端 `questions/requests.jsonl`。冻结目录和评分明细由协调员保管。按 [评分约定](references/PAIRED_APPLICATION.md) 将模型回包和正文评阅分别绑定到题目及答案。不得用公开开发题成绩推断微调收益。
 
 ## INGEST · 从证据到任务
 
